@@ -12,6 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# Sentinel value to distinguish "trace_state not provided" from "trace_state provided but None"
+_TRACE_STATE_UNSET = object()
+
 """
 For general information about sampling, see `the specification <https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/sdk.md#sampling>`_.
 
@@ -205,7 +208,7 @@ class Sampler(abc.ABC):
         kind: Optional[SpanKind] = None,
         attributes: Attributes = None,
         links: Optional[Sequence["Link"]] = None,
-        trace_state: Optional["TraceState"] = None,
+        trace_state: Optional["TraceState"] = _TRACE_STATE_UNSET,
     ) -> "SamplingResult":
         pass
 
@@ -228,14 +231,17 @@ class StaticSampler(Sampler):
         kind: Optional[SpanKind] = None,
         attributes: Attributes = None,
         links: Optional[Sequence["Link"]] = None,
-        trace_state: Optional["TraceState"] = None,
+        trace_state: Optional["TraceState"] = _TRACE_STATE_UNSET,
     ) -> "SamplingResult":
         if self._decision is Decision.DROP:
             attributes = None
+        # Use the provided trace_state if available, otherwise fall back to getting it from context
+        if trace_state is _TRACE_STATE_UNSET:
+            trace_state = _get_parent_trace_state(parent_context)
         return SamplingResult(
             self._decision,
             attributes,
-            _get_parent_trace_state(parent_context),
+            trace_state,
         )
 
     def get_description(self) -> str:
@@ -289,17 +295,20 @@ class TraceIdRatioBased(Sampler):
         kind: Optional[SpanKind] = None,
         attributes: Attributes = None,
         links: Optional[Sequence["Link"]] = None,
-        trace_state: Optional["TraceState"] = None,
+        trace_state: Optional["TraceState"] = _TRACE_STATE_UNSET,
     ) -> "SamplingResult":
         decision = Decision.DROP
         if trace_id & self.TRACE_ID_LIMIT < self.bound:
             decision = Decision.RECORD_AND_SAMPLE
         if decision is Decision.DROP:
             attributes = None
+        # Use the provided trace_state if available, otherwise fall back to getting it from context
+        if trace_state is _TRACE_STATE_UNSET:
+            trace_state = _get_parent_trace_state(parent_context)
         return SamplingResult(
             decision,
             attributes,
-            _get_parent_trace_state(parent_context),
+            trace_state,
         )
 
     def get_description(self) -> str:
@@ -344,11 +353,23 @@ class ParentBased(Sampler):
         kind: Optional[SpanKind] = None,
         attributes: Attributes = None,
         links: Optional[Sequence["Link"]] = None,
-        trace_state: Optional["TraceState"] = None,
+        trace_state: Optional["TraceState"] = _TRACE_STATE_UNSET,
     ) -> "SamplingResult":
-        parent_span_context = get_current_span(
-            parent_context
-        ).get_span_context()
+        # If trace_state is not provided, get it from the parent span context
+        if trace_state is _TRACE_STATE_UNSET:
+            parent_span_context = get_current_span(
+                parent_context
+            ).get_span_context()
+            if parent_span_context is not None and parent_span_context.is_valid:
+                trace_state = parent_span_context.trace_state
+            else:
+                trace_state = None
+        else:
+            # Still need to get parent_span_context for sampling decision
+            parent_span_context = get_current_span(
+                parent_context
+            ).get_span_context()
+
         # default to the root sampler
         sampler = self._root
         # respect the sampling and remote flag of the parent if present
@@ -371,6 +392,7 @@ class ParentBased(Sampler):
             kind=kind,
             attributes=attributes,
             links=links,
+            trace_state=trace_state,
         )
 
     def get_description(self):

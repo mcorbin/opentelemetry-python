@@ -15,6 +15,7 @@ dependencies = [
   "opentelemetry-exporter-prometheus",
   "opentelemetry-propagator-jaeger",
   "opentelemetry-propagator-b3",
+  "pyinstrument>=5.1.2",
 ]
 
 # https://docs.astral.sh/uv/reference/settings/

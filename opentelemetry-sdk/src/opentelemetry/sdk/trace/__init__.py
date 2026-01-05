@@ -1151,8 +1151,10 @@ class Tracer(trace_api.Tracer):
         if parent_span_context is None or not parent_span_context.is_valid:
             parent_span_context = None
             trace_id = self.id_generator.generate_trace_id()
+            parent_trace_state = None
         else:
             trace_id = parent_span_context.trace_id
+            parent_trace_state = parent_span_context.trace_state
 
         # The sampler decides whether to create a real or no-op span at the
         # time of span creation. No-op spans do not record events, and are not
@@ -1161,7 +1163,7 @@ class Tracer(trace_api.Tracer):
         # to include information about the sampling result.
         # The sampler may also modify the parent span context's tracestate
         sampling_result = self.sampler.should_sample(
-            context, trace_id, name, kind, attributes, links
+            context, trace_id, name, kind, attributes, links, parent_trace_state
         )
 
         trace_flags = (
