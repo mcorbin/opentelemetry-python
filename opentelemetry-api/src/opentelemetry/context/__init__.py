@@ -115,9 +115,8 @@ def set_value(
     """
     if context is None:
         context = get_current()
-    new_values = context.copy()
-    new_values[key] = value
-    return Context(new_values)
+    # Dict unpacking is faster than copy() + assignment
+    return Context({**context, key: value})
 
 
 def get_current() -> Context:
